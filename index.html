@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>祝汪姐圣诞快乐</title>
+<style>
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+  body {
+    overflow: hidden;
+    background: radial-gradient(ellipse at center, #020617 0%, #000000 70%);
+    height: 100vh;
+    font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  }
+  canvas {
+    display: block;
+  }
+  .greeting {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%) scale(0.6);
+    color: #ffffff;
+    font-size: clamp(24px, 7vw, 48px);
+    font-weight: 800;
+    letter-spacing: 4px;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    text-shadow:
+      0 0 10px rgba(120, 200, 255, 0.9),
+      0 0 24px rgba(90, 150, 255, 0.8),
+      0 0 40px rgba(255, 215, 120, 0.6);
+    transition:
+      opacity 0.7s ease,
+      transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+    z-index: 10;
+  }
+  .greeting.show-center {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div class="greeting" id="greeting">祝汪姐圣诞快乐</div>
+
+<script>
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+const greeting = document.getElementById("greeting");
+
+let W, H;
+let treeParticles = [];
+let stars = [];
+let sparkles = [];
+let startTime = null;
+let rafId = null;
+const TEXT_SHOW_TIME = 1600; // 1.6秒文字出现
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+window.addEventListener("resize", resize);
+resize();
+
+class TreeParticle {
+  constructor(layerIndex, totalLayers) {
+    this.layerIndex = layerIndex;
+    this.totalLayers = totalLayers;
+    this.baseY = 120;
+    this.layerSpacing = Math.min(110, (H - 240) / (totalLayers + 1));
+    this.y = this.baseY + layerIndex * this.layerSpacing;
+
+    this.maxRadius = Math.min(W * 0.42, 260);
+    this.radius = this.maxRadius * (layerIndex / totalLayers);
+
+    this.angle = Math.random() * Math.PI * 2;
+    this.speed = 0.004 + Math.random() * 0.008;
+    this.size = 1.1 + Math.random() * 1.8;
+    this.alpha = 0;
+    this.targetAlpha = 0.55 + Math.random() * 0.35;
+    this.color = ["#9fd6ff", "#7ab8ff", "#b794ff", "#ffd36e", "#ff9ec7"][Math.floor(Math.random() * 5)];
+    this.x = 0;
+    this.yOffset = 0;
+  }
+  update(progress) {
+    this.alpha = Math.min(this.targetAlpha, this.alpha + 0.012 * (0.4 + progress * 0.8));
+    this.angle += this.speed;
+    const layerFactor = this.layerIndex / Math.max(1, this.totalLayers);
+    const r = this.radius * (0.55 + 0.45 * layerFactor);
+    this.x = W / 2 + r * Math.cos(this.angle);
+    this.yOffset = Math.sin(this.angle * 2 + this.layerIndex) * 3;
+    this.x += Math.sin(this.angle * 3 + this.layerIndex) * 0.4;
+  }
+  draw() {
+    ctx.save();
+    ctx.globalAlpha = this.alpha;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y + this.yOffset, this.size, 0, Math.PI * 2);
+    ctx.fillStyle = this.color;
+    ctx.shadowBlur = 10;
+    ctx.shadowColor = this.color;
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+class Star {
+  constructor() { this.reset(true); }
+  reset(randomStart = false) {
+    this.x = W * 0.15 + Math.random() * W * 0.7;
+    this.y = randomStart ? Math.random() * H : H + 10;
+    this.speed = 0.4 + Math.random() * 0.9;
+    this.size = 0.6 + Math.random() * 1.4;
+    this.alpha = 0;
+    this.maxAlpha = 0.4 + Math.random() * 0.5;
+    this.color = Math.random() > 0.5 ? "#ffffff" : "#ffe9a8";
+  }
+  update() {
+    this.y -= this.speed;
+    this.alpha += 0.015;
+    if (this.alpha > this.maxAlpha) this.alpha = this.maxAlpha;
+    if (this.y < -10) this.reset();
+  }
+  draw() {
+    ctx.save();
+    ctx.globalAlpha = this.alpha;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+    ctx.fillStyle = this.color;
+    ctx.shadowBlur = 8;
+    ctx.shadowColor = this.color;
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+class Sparkle {
+  constructor() { this.reset(); }
+  reset() {
+    const side = Math.random();
+    if (side < 0.5) {
+      this.x = Math.random() * W;
+      this.y = H + 20;
+      this.vy = -(0.6 + Math.random() * 1.2);
+      this.vx = (Math.random() - 0.5) * 0.4;
+    } else {
+      this.x = Math.random() < 0.5 ? -20 : W + 20;
+      this.y = Math.random() * H;
+      this.vy = (Math.random() - 0.5) * 0.6;
+      this.vx = this.x < 0 ? 0.6 + Math.random() * 1 : -(0.6 + Math.random() * 1);
+    }
+    this.size = 0.8 + Math.random() * 1.6;
+    this.alpha = 0;
+    this.maxAlpha = 0.35 + Math.random() * 0.35;
+    this.life = 0;
+    this.color = ["#ffd86b", "#ff9ed2", "#9fd6ff", "#c7a6ff"][Math.floor(Math.random() * 4)];
+  }
+  update() {
+    this.x += this.vx;
+    this.y += this.vy;
+    this.life++;
+    if (this.life < 40) this.alpha = Math.min(this.maxAlpha, this.alpha + 0.02);
+    else this.alpha = Math.max(0, this.alpha - 0.015);
+    if (this.alpha <= 0 || this.x < -40 || this.x > W + 40 || this.y < -40 || this.y > H + 40) this.reset();
+  }
+  draw() {
+    ctx.save();
+    ctx.globalAlpha = this.alpha;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+    ctx.fillStyle = this.color;
+    ctx.shadowBlur = 12;
+    ctx.shadowColor = this.color;
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function initTree() {
+  treeParticles = [];
+  stars = [];
+  sparkles = [];
+  const layers = 14;
+  const particlesPerLayer = 18;
+  for (let i = 1; i <= layers; i++) {
+    for (let j = 0; j < particlesPerLayer; j++) {
+      treeParticles.push(new TreeParticle(i, layers));
+    }
+  }
+  for (let i = 0; i < 70; i++) stars.push(new Star());
+  for (let i = 0; i < 40; i++) sparkles.push(new Sparkle());
+}
+
+function drawTopStar(progress) {
+  const x = W / 2;
+  const y = 120;
+  const r = 18 + Math.sin(Date.now() * 0.004) * 3;
+  ctx.save();
+  ctx.globalAlpha = 0.6 + 0.4 * progress;
+  const glow = ctx.createRadialGradient(x, y, 0, x, y, r * 4);
+  glow.addColorStop(0, "rgba(255, 230, 140, 0.9)");
+  glow.addColorStop(0.4, "rgba(255, 180, 90, 0.4)");
+  glow.addColorStop(1, "rgba(255, 180, 90, 0)");
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(x, y, r * 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#fff8d6";
+  ctx.beginPath();
+  ctx.arc(x, y, r * 0.55, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function updateGreeting(now) {
+  const dt = now - startTime;
+  if (dt >= TEXT_SHOW_TIME) {
+    greeting.classList.add("show-center");
+  }
+}
+
+function animate(time) {
+  if (!startTime) startTime = time;
+  const elapsed = time - startTime;
+  ctx.fillStyle = "rgba(0, 0, 0, 0.18)";
+  ctx.fillRect(0, 0, W, H);
+  const progress = Math.min(1, elapsed / 2500);
+  stars.forEach(s => { s.update(); s.draw(); });
+  sparkles.forEach(s => { s.update(); s.draw(); });
+  treeParticles.forEach(p => { p.update(progress); p.draw(); });
+  drawTopStar(progress);
+  updateGreeting(elapsed);
+  rafId = requestAnimationFrame(animate);
+}
+
+function restart() {
+  cancelAnimationFrame(rafId);
+  startTime = null;
+  greeting.classList.remove("show-center");
+  initTree();
+  requestAnimationFrame(animate);
+}
+canvas.addEventListener("click", restart);
+initTree();
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
